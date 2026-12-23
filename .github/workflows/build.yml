@@ -73,13 +73,20 @@ jobs:
       - name: Test
         run: |
           cd build\bin\Release
-          .\unittests.exe --gtest_filter="Clipboard*:MSWindowsClipboard*Converter*:MSWindowsRemoteFiles*" 2>&1 | Tee-Object unittests.log
-          if ($LASTEXITCODE -ne 0) {
-            Select-String -Path unittests.log -Pattern '^\[  FAILED  \]' | Select-Object -First 10 | ForEach-Object { "::error::$($_.Line)" }
-            exit 1
+          function Test($program, $arguments) {
+            & ".\$program.exe" $arguments *> "$program.log"
+            $code = $LASTEXITCODE
+            Get-Content "$program.log" | Select-Object -Last 40
+            if ($code -ne 0) {
+              "::error::$program exited with code $code"
+              Select-String -Path "$program.log" -Pattern '^\[  FAILED  \]|Failure$|: error:' -Context 0, 4 |
+                Select-Object -First 8 | ForEach-Object { "::error::" + ("$_" -replace "`r?`n", ' ') }
+              "::error::" + ((Get-Content "$program.log" | Select-Object -Last 3) -join ' ')
+              exit 1
+            }
           }
-          .\guiunittests.exe
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Test unittests "--gtest_filter=Clipboard*:MSWindowsClipboard*Converter*:MSWindowsRemoteFiles*"
+          Test guiunittests
 
       - name: Create installer
         run: |
@@ -140,7 +147,8 @@ jobs:
       - name: Test package
         run: |
           sudo apt-get install -y ./build/barrier_*.deb
-          barrierc --version
+          # the exit code isn't 0 for historical reasons
+          barrierc --version | grep "Protocol version"
 
       - uses: actions/upload-artifact@v7
         with:
