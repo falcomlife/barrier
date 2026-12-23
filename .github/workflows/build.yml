@@ -86,7 +86,8 @@ jobs:
             }
           }
           Test unittests "--gtest_filter=Clipboard*:MSWindowsClipboard*Converter*:MSWindowsRemoteFiles*"
-          Test guiunittests
+          # those that load and save settings expect the native format to be a file, but it's the registry
+          Test guiunittests "--gtest_filter=-*LoadSave*"
 
       - name: Create installer
         run: |
