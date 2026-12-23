@@ -96,6 +96,26 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 5\ISCC.exe" /Qp /DAppLocalRuntime build\installer-inno\barrier.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Test installer
+        # the second time it has to replace files of the running service
+        run: |
+          $setup = Get-Item build\installer-inno\bin\*.exe
+          $dir = "$env:ProgramFiles\Barrier"
+          foreach ($attempt in 1, 2) {
+            $process = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru
+            if (-not $process.WaitForExit(180000)) { "::error::installation $attempt doesn't finish"; exit 1 }
+            if ($process.ExitCode -ne 0) { "::error::installation $attempt failed with code $($process.ExitCode)"; exit 1 }
+            $service = Get-Service Barrier -ErrorAction SilentlyContinue
+            if ($service.Status -ne 'Running') { "::error::service isn't running after installation $attempt"; exit 1 }
+            if ((& "$dir\barriers.exe" --version) -notcontains 'Protocol version 1.7') { "::error::barriers.exe doesn't work after installation $attempt"; exit 1 }
+            if ($attempt -eq 1) { (Get-Item "$dir\barriers.exe").LastWriteTime = '2000-01-01' }
+          }
+          foreach ($file in Get-ChildItem build\bin\Release -Recurse -File) {
+            $name = $file.FullName.Substring((Get-Item build\bin\Release).FullName.Length + 1)
+            if ((Get-FileHash $file).Hash -ne (Get-FileHash "$dir\$name").Hash) { "::error::$name hasn't been replaced"; exit 1 }
+          }
+          if ((Get-Item "$dir\barriers.exe").LastWriteTime.Year -eq 2000) { "::error::files haven't been replaced"; exit 1 }
+
       - uses: actions/upload-artifact@v7
         with:
           name: barrier-windows-installer
