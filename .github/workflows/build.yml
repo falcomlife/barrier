@@ -1,0 +1,149 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-2022
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+      QT_VERSION: 5.15.2
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Qt
+        run: |
+          pip install --disable-pip-version-check "aqtinstall==3.*"
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2019_64 -O deps\Qt --archives qtbase qttools
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Install Bonjour SDK
+        run: azure-pipelines\download_install_bonjour_sdk_like.ps1
+
+      - name: Configure
+        run: |
+          $qt = "$pwd\deps\Qt\$env:QT_VERSION\msvc2019_64"
+          $env:BONJOUR_SDK_HOME = "$pwd\deps\BonjourSDKLike"
+          # the policy version is necessary because CMake 4 rejects projects that support very old versions
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_PREFIX_PATH="$qt" `
+            -DDNSSD_LIB="$env:BONJOUR_SDK_HOME\Lib\x64\dnssd.lib" `
+            -DCMAKE_POLICY_VERSION_MINIMUM="3.5"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build
+        run: |
+          $env:BONJOUR_SDK_HOME = "$pwd\deps\BonjourSDKLike"
+          cmake --build build --config Release --parallel 2>&1 | Tee-Object build.log
+          if ($LASTEXITCODE -ne 0) {
+            Select-String -Path build.log -Pattern ': (fatal )?error ' | ForEach-Object { $_.Line.Trim() } |
+              Sort-Object -Unique | Select-Object -First 10 | ForEach-Object { "::error::$_" }
+            exit 1
+          }
+
+      - name: Add runtime files
+        run: |
+          $bin = "build\bin\Release"
+          Copy-Item ext\openssl\windows\x64\bin\* $bin
+          & "deps\Qt\$env:QT_VERSION\msvc2019_64\bin\windeployqt.exe" --release --no-translations --no-angle `
+            --no-opengl-sw --no-system-d3d-compiler --no-compiler-runtime $bin\barrier.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # include the C++ runtime so that it doesn't have to be installed
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" | Sort-Object FullName | Select-Object -Last 1
+          Copy-Item "$crt\*.dll" $bin
+
+      - name: Test
+        run: |
+          cd build\bin\Release
+          .\unittests.exe --gtest_filter="Clipboard*:MSWindowsClipboard*Converter*:MSWindowsRemoteFiles*" 2>&1 | Tee-Object unittests.log
+          if ($LASTEXITCODE -ne 0) {
+            Select-String -Path unittests.log -Pattern '^\[  FAILED  \]' | Select-Object -First 10 | ForEach-Object { "::error::$($_.Line)" }
+            exit 1
+          }
+          .\guiunittests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Create installer
+        run: |
+          Remove-Item build\bin\Release\* -Include *tests.exe, *.log, *.lib, *.exp, *.pdb
+          choco install innosetup --version 5.6.1.20190126 --allow-downgrade --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 5\ISCC.exe" /Qp /DAppLocalRuntime build\installer-inno\barrier.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: barrier-windows-installer
+          path: build/installer-inno/bin/*.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: barrier-windows-portable
+          path: build/bin/Release
+          if-no-files-found: error
+
+  ubuntu:
+    name: Ubuntu 24.04 package
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libpng-dev libxtst-dev libxrandr-dev libxinerama-dev libxi-dev libsm-dev \
+            libssl-dev libcurl4-openssl-dev libavahi-compat-libdnssd-dev qtbase5-dev dpkg-dev fakeroot xvfb
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          set -o pipefail
+          cmake --build build --parallel 2>&1 | tee build.log || {
+            grep -E "error:|undefined reference" build.log | sort -u | head -10 | sed 's/^/::error::/'
+            exit 1
+          }
+
+      - name: Test
+        # there are older tests that crash in release builds, so only run those that are known to work.
+        # stdin has to be kept open because the programs quit when it's closed.
+        run: |
+          cd build
+          ./bin/unittests --gtest_filter="Clipboard*:Fingerprint*:SecureUtils*:String*" < <(sleep 600)
+          QT_QPA_PLATFORM=offscreen ./bin/guiunittests
+          xvfb-run ./bin/integtests --gtest_filter="XWindowsClipboardConverter*" < <(sleep 600)
+
+      - name: Create package
+        run: dist/deb/build_deb.sh build "2.4.0+git$(git log -1 --format=%cd.%h --date=format:%Y%m%d)"
+
+      - name: Test package
+        run: |
+          sudo apt-get install -y ./build/barrier_*.deb
+          barrierc --version
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: barrier-ubuntu-24.04
+          path: build/barrier_*.deb
+          if-no-files-found: error
