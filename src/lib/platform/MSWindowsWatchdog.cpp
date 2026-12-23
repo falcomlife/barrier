@@ -43,19 +43,23 @@ enum {
 
 typedef VOID (WINAPI *SendSas)(BOOL asUser);
 
-std::string activeDesktopName()
+const char* const MSWindowsWatchdog::kCheckDesktopArg = "--check-desktop";
+
+MSWindowsWatchdog::EDesktop
+MSWindowsWatchdog::checkDesktop()
 {
-    const std::size_t BufferLength = 1024;
-    std::string name;
+    // note -- this is called without any initialization, not even logging
+    EDesktop result = kUnknownDesktop;
     HDESK desk = OpenInputDesktop(0, FALSE, GENERIC_READ);
     if (desk != NULL) {
-        TCHAR buffer[BufferLength];
-        if (GetUserObjectInformation(desk, UOI_NAME, buffer, BufferLength - 1, NULL) == TRUE)
-            name = buffer;
+        char name[256];
+        DWORD size;
+        if (GetUserObjectInformationA(desk, UOI_NAME, name, sizeof(name), &size)) {
+            result = (_stricmp(name, "Default") == 0) ? kDefaultDesktop : kSecureDesktop;
+        }
         CloseDesktop(desk);
     }
-    LOG((CLOG_DEBUG "found desktop name: %.64s", name.c_str()));
-    return name;
+    return result;
 }
 
 MSWindowsWatchdog::MSWindowsWatchdog(
@@ -75,7 +79,6 @@ MSWindowsWatchdog::MSWindowsWatchdog(
     m_processFailures(0),
     m_processRunning(false),
     m_fileLogOutputter(NULL),
-    m_autoElevated(false),
     m_daemonized(daemonized)
 {
 }
@@ -130,16 +133,62 @@ MSWindowsWatchdog::duplicateProcessToken(HANDLE process, LPSECURITY_ATTRIBUTES s
     return newToken;
 }
 
-HANDLE
-MSWindowsWatchdog::getUserToken(LPSECURITY_ATTRIBUTES security)
+MSWindowsWatchdog::EDesktop
+MSWindowsWatchdog::checkUserDesktop()
 {
-    // always elevate if we are at the vista/7 login screen. we could also
-    // elevate for the uac dialog (consent.exe) but this would be pointless,
-    // since barrier would re-launch as non-elevated after the desk switch,
-    // and so would be unusable with the new elevated process taking focus.
-    if (m_elevateProcess || m_autoElevated) {
+    // services run in a session of their own and can't access the desktop of
+    // the user.  the only way to find out which one is active is to start
+    // another process in the user's session, so we use a copy of ourselves.
+    HANDLE winlogon;
+    if (!m_session.isProcessInSession("winlogon.exe", &winlogon)) {
+        return kUnknownDesktop;
+    }
+    SECURITY_ATTRIBUTES sa{ 0 };
+    HANDLE token = duplicateProcessToken(winlogon, &sa);
+    CloseHandle(winlogon);
+
+    char path[MAX_PATH];
+    if (GetModuleFileNameA(NULL, path, MAX_PATH) == 0) {
+        CloseHandle(token);
+        return kUnknownDesktop;
+    }
+    std::string command = std::string("\"") + path + "\" " + kCheckDesktopArg;
+
+    STARTUPINFOA si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    char desktop[] = "winsta0\\Default";
+    si.lpDesktop = desktop;
+    PROCESS_INFORMATION info;
+    BOOL created = CreateProcessAsUserA(token, NULL, &command[0], NULL, NULL, FALSE,
+                                CREATE_NO_WINDOW, NULL, NULL, &si, &info);
+    CloseHandle(token);
+    if (!created) {
+        LOG((CLOG_WARN "failed to check active desktop: %d", GetLastError()));
+        return kUnknownDesktop;
+    }
+
+    DWORD exitCode = kUnknownDesktop;
+    if (WaitForSingleObject(info.hProcess, 5000) != WAIT_OBJECT_0) {
+        TerminateProcess(info.hProcess, kUnknownDesktop);
+    }
+    else {
+        GetExitCodeProcess(info.hProcess, &exitCode);
+    }
+    CloseHandle(info.hThread);
+    CloseHandle(info.hProcess);
+
+    LOG((CLOG_DEBUG "active desktop: %s", exitCode == kDefaultDesktop ? "default" : exitCode == kSecureDesktop ? "secure" : "unknown"));
+    return (exitCode == kDefaultDesktop || exitCode == kSecureDesktop) ?
+                                static_cast<EDesktop>(exitCode) : kUnknownDesktop;
+}
+
+HANDLE
+MSWindowsWatchdog::getUserToken(LPSECURITY_ATTRIBUTES security, bool elevate)
+{
+    if (elevate) {
         LOG((CLOG_DEBUG "getting elevated token, %s",
-            (m_elevateProcess ? "elevation required" : "at login screen")));
+            (m_elevateProcess ? "elevation required" : "secure desktop is active")));
 
         HANDLE process;
         if (!m_session.isProcessInSession("winlogon.exe", &process)) {
@@ -279,15 +328,18 @@ MSWindowsWatchdog::startProcess()
     m_session.updateActiveSession();
 
     BOOL createRet;
+    bool elevate = m_elevateProcess;
     if (!m_daemonized) {
         createRet = doStartProcessAsSelf(m_command);
     } else {
-        m_autoElevated = activeDesktopName() != "Default";
+        // the login screen, the lock screen and uac prompts can't be accessed
+        // with the privileges of the user.  on the other hand there are things
+        // that don't work with elevated privileges, for instance the process
+        // might not be able to see files that the user has copied.
+        elevate = elevate || checkUserDesktop() == kSecureDesktop;
 
         SECURITY_ATTRIBUTES sa{ 0 };
-        HANDLE userToken = getUserToken(&sa);
-        m_elevateProcess = m_autoElevated ? m_autoElevated : m_elevateProcess;
-        m_autoElevated = false;
+        HANDLE userToken = getUserToken(&sa, elevate);
 
         // patch by Jack Zhou and Henry Tung
         // set UIAccess to fix Windows 8 GUI interaction
@@ -317,8 +369,17 @@ MSWindowsWatchdog::startProcess()
 
         LOG((CLOG_DEBUG "started process, session=%i, elevated: %s, command=%s",
             m_session.getActiveSessionId(),
-            m_elevateProcess ? "yes" : "no",
+            elevate ? "yes" : "no",
             m_command.c_str()));
+
+        // the process quits when the desktop changes and is started again with
+        // suitable privileges, but it can't notice if that has happened before
+        // it was up and running.
+        if (m_daemonized && elevate && !m_elevateProcess &&
+            checkUserDesktop() == kDefaultDesktop) {
+            LOG((CLOG_INFO "elevated privileges aren't needed anymore, restarting"));
+            m_commandChanged = true;
+        }
     }
 }
 
@@ -368,7 +429,7 @@ BOOL MSWindowsWatchdog::doStartProcessAsUser(std::string& command, HANDLE userTo
         CREATE_UNICODE_ENVIRONMENT;
 
     // re-launch in current active user session
-    LOG((CLOG_INFO "starting new process as privileged user"));
+    LOG((CLOG_INFO "starting new process"));
     BOOL createRet = CreateProcessAsUser(
         userToken, NULL, LPSTR(command.c_str()),
         sa, NULL, TRUE, creationFlags,

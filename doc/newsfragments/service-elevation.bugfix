@@ -1,0 +1,1 @@
+The Windows service doesn't start Barrier with system privileges anymore unless they are actually needed (login screen, lock screen and UAC prompts) or requested by the settings. On some systems files copied in Windows Explorer weren't accessible otherwise.

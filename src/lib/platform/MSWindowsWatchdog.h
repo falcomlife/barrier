@@ -34,6 +34,19 @@ class FileLogOutputter;
 
 class MSWindowsWatchdog {
 public:
+    //! Argument that makes the service return the result of checkDesktop()
+    static const char* const    kCheckDesktopArg;
+
+    //! Results of checkDesktop()
+    enum EDesktop {
+        kDefaultDesktop,    //!< the ordinary desktop of the user
+        kSecureDesktop,     //!< login screen, lock screen or uac prompt
+        kUnknownDesktop
+    };
+
+    //! Find out which desktop is active in the session of this process
+    static EDesktop        checkDesktop();
+
     MSWindowsWatchdog(
         bool daemonized,
         bool autoDetectCommand,
@@ -53,7 +66,11 @@ private:
     void                shutdownProcess(HANDLE handle, DWORD pid, int timeout);
     void                shutdownExistingProcesses();
     HANDLE                duplicateProcessToken(HANDLE process, LPSECURITY_ATTRIBUTES security);
-    HANDLE                getUserToken(LPSECURITY_ATTRIBUTES security);
+    HANDLE                getUserToken(LPSECURITY_ATTRIBUTES security, bool elevate);
+
+    // like checkDesktop() but for the session of the user.  must only be used
+    // by the service.
+    EDesktop            checkUserDesktop();
     void                startProcess();
     BOOL doStartProcessAsUser(std::string& command, HANDLE userToken, LPSECURITY_ATTRIBUTES sa);
     BOOL doStartProcessAsSelf(std::string& command);
@@ -75,7 +92,6 @@ private:
     int                    m_processFailures;
     bool                m_processRunning;
     FileLogOutputter*    m_fileLogOutputter;
-    bool                m_autoElevated;
     bool                m_daemonized;
 };
 

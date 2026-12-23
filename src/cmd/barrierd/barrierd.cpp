@@ -31,12 +31,21 @@ main(int argc, char** argv)
 
 #elif SYSAPI_WIN32
 
+#include "platform/MSWindowsWatchdog.h"
+
+#include <cstring>
+
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
 int WINAPI
 WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
 {
+    // used by the service itself, see MSWindowsWatchdog::checkUserDesktop()
+    if (__argc == 2 && strcmp(__argv[1], MSWindowsWatchdog::kCheckDesktopArg) == 0) {
+        return MSWindowsWatchdog::checkDesktop();
+    }
+
     DaemonApp app;
     return app.run(__argc, __argv);
 }
