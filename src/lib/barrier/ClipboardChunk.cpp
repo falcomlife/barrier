@@ -123,18 +123,16 @@ ClipboardChunk::assemble(barrier::IStream* stream,
 }
 
 void
-ClipboardChunk::send(barrier::IStream* stream, void* data)
+ClipboardChunk::send(barrier::IStream* stream, const ClipboardChunk& clipboardData)
 {
-    ClipboardChunk* clipboardData = static_cast<ClipboardChunk*>(data);
-
     LOG((CLOG_DEBUG1 "sending clipboard chunk"));
 
-    char* chunk = clipboardData->m_chunk;
+    const char* chunk = clipboardData.m_chunk;
     ClipboardID id = chunk[0];
     UInt32 sequence;
     std::memcpy (&sequence, &chunk[1], 4);
     UInt8 mark = chunk[5];
-    String dataChunk(&chunk[6], clipboardData->m_dataSize);
+    String dataChunk(&chunk[6], clipboardData.m_dataSize);
 
     switch (mark) {
     case kDataStart:

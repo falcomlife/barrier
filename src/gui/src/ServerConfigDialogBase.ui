@@ -506,6 +506,91 @@ Double click on a screen to edit its settings.</string>
            </layout>
           </item>
           <item row="7" column="0">
+           <widget class="QWidget" name="m_pWidgetClipboardFiles" native="true">
+            <layout class="QGridLayout">
+             <property name="leftMargin">
+              <number>20</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item row="0" column="0">
+              <widget class="QLabel" name="m_pLabelClipboardFiles">
+               <property name="text">
+                <string>Transfer copied files</string>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="1">
+              <widget class="QComboBox" name="m_pComboClipboardFiles">
+               <item>
+                <property name="text">
+                 <string>when they are pasted</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string>when switching screens</string>
+                </property>
+               </item>
+              </widget>
+             </item>
+             <item row="1" column="0">
+              <widget class="QLabel" name="m_pLabelClipboardFileSpeed">
+               <property name="text">
+                <string>Maximum speed for files</string>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="1">
+              <widget class="QSpinBox" name="m_pSpinBoxClipboardFileSpeed">
+               <property name="specialValueText">
+                <string>unlimited</string>
+               </property>
+               <property name="suffix">
+                <string> MB/s</string>
+               </property>
+               <property name="maximum">
+                <number>1000</number>
+               </property>
+               <property name="value">
+                <number>10</number>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="0">
+              <widget class="QLabel" name="m_pLabelClipboardFileLimit">
+               <property name="text">
+                <string>Maximum size of files</string>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="1">
+              <widget class="QSpinBox" name="m_pSpinBoxClipboardFileLimit">
+               <property name="specialValueText">
+                <string>don't transfer files</string>
+               </property>
+               <property name="suffix">
+                <string> MB</string>
+               </property>
+               <property name="maximum">
+                <number>1000000</number>
+               </property>
+               <property name="value">
+                <number>1024</number>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item row="8" column="0">
            <spacer>
             <property name="orientation">
              <enum>Qt::Vertical</enum>
@@ -756,6 +841,22 @@ Double click on a screen to edit its settings.</string>
     <hint type="destinationlabel">
      <x>110</x>
      <y>63</y>
+    </hint>
+   </hints>
+  </connection>
+  <connection>
+   <sender>m_pCheckBoxEnableClipboard</sender>
+   <signal>toggled(bool)</signal>
+   <receiver>m_pWidgetClipboardFiles</receiver>
+   <slot>setEnabled(bool)</slot>
+   <hints>
+    <hint type="sourcelabel">
+     <x>20</x>
+     <y>20</y>
+    </hint>
+    <hint type="destinationlabel">
+     <x>20</x>
+     <y>20</y>
     </hint>
    </hints>
   </connection>

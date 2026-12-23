@@ -109,6 +109,16 @@ StreamChunker::sendFile(const char* filename,
     s_isChunkingFile = false;
 }
 
+static
+void
+sendClipboardChunk(ClipboardChunk* chunk, IEventQueue* events, void* eventTarget)
+{
+    // the event takes ownership of the chunk
+    Event event(events->forClipboard().clipboardSending(), eventTarget);
+    event.setDataObject(chunk);
+    events->addEvent(event);
+}
+
 void
 StreamChunker::sendClipboard(
                 String& data,
@@ -122,7 +132,7 @@ StreamChunker::sendClipboard(
     String dataSize = barrier::string::sizeTypeToString(size);
     ClipboardChunk* sizeMessage = ClipboardChunk::start(id, sequence, dataSize);
 
-    events->addEvent(Event(events->forClipboard().clipboardSending(), eventTarget, sizeMessage));
+    sendClipboardChunk(sizeMessage, events, eventTarget);
 
     // send clipboard chunk with a fixed size
     size_t sentLength = 0;
@@ -139,7 +149,7 @@ StreamChunker::sendClipboard(
         String chunk(data.substr(sentLength, chunkSize).c_str(), chunkSize);
         ClipboardChunk* dataChunk = ClipboardChunk::data(id, sequence, chunk);
 
-        events->addEvent(Event(events->forClipboard().clipboardSending(), eventTarget, dataChunk));
+        sendClipboardChunk(dataChunk, events, eventTarget);
 
         sentLength += chunkSize;
         if (sentLength == size) {
@@ -150,7 +160,7 @@ StreamChunker::sendClipboard(
     // send last message
     ClipboardChunk* end = ClipboardChunk::end(id, sequence);
 
-    events->addEvent(Event(events->forClipboard().clipboardSending(), eventTarget, end));
+    sendClipboardChunk(end, events, eventTarget);
 
     LOG((CLOG_DEBUG "sent clipboard size=%d", sentLength));
 }

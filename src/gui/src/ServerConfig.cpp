@@ -42,6 +42,11 @@ static const struct
 
 const int serverDefaultIndex = 7;
 
+// these are the same as the defaults of the server
+const bool clipboardFilesOnPasteDefault = true;
+const int clipboardFileSpeedDefault = 10;
+const int clipboardFileLimitDefault = 1024;
+
 ServerConfig::ServerConfig(QSettings* settings, int numColumns, int numRows ,
                 QString serverName, MainWindow* mainWindow) :
     m_pSettings(settings),
@@ -52,6 +57,9 @@ ServerConfig::ServerConfig(QSettings* settings, int numColumns, int numRows ,
     m_IgnoreAutoConfigClient(false),
     m_EnableDragAndDrop(false),
     m_ClipboardSharing(true),
+    m_ClipboardFilesOnPaste(clipboardFilesOnPasteDefault),
+    m_ClipboardFileSpeed(clipboardFileSpeedDefault),
+    m_ClipboardFileLimit(clipboardFileLimitDefault),
     m_pMainWindow(mainWindow)
 {
     Q_ASSERT(m_pSettings);
@@ -119,6 +127,9 @@ void ServerConfig::saveSettings()
     settings().setValue("ignoreAutoConfigClient", ignoreAutoConfigClient());
     settings().setValue("enableDragAndDrop", enableDragAndDrop());
     settings().setValue("clipboardSharing", clipboardSharing());
+    settings().setValue("clipboardFilesOnPaste", clipboardFilesOnPaste());
+    settings().setValue("clipboardFileSpeed", clipboardFileSpeed());
+    settings().setValue("clipboardFileLimit", clipboardFileLimit());
 
     writeSettings<bool>(settings(), switchCorners(), "switchCorner");
 
@@ -164,6 +175,9 @@ void ServerConfig::loadSettings()
     setIgnoreAutoConfigClient(settings().value("ignoreAutoConfigClient").toBool());
     setEnableDragAndDrop(settings().value("enableDragAndDrop", true).toBool());
     setClipboardSharing(settings().value("clipboardSharing", true).toBool());
+    setClipboardFilesOnPaste(settings().value("clipboardFilesOnPaste", clipboardFilesOnPasteDefault).toBool());
+    setClipboardFileSpeed(settings().value("clipboardFileSpeed", clipboardFileSpeedDefault).toInt());
+    setClipboardFileLimit(settings().value("clipboardFileLimit", clipboardFileLimitDefault).toInt());
 
     readSettings<bool>(settings(), switchCorners(), "switchCorner", false,
                        static_cast<int>(SwitchCorner::Count));
@@ -254,6 +268,9 @@ QTextStream& operator<<(QTextStream& outStream, const ServerConfig& config)
     outStream << "\t" << "screenSaverSync = " << (config.screenSaverSync() ? "true" : "false") << endl;
     outStream << "\t" << "win32KeepForeground = " << (config.win32KeepForeground() ? "true" : "false") << endl;
     outStream << "\t" << "clipboardSharing = " << (config.clipboardSharing() ? "true" : "false") << endl;
+    outStream << "\t" << "clipboardFilesOnPaste = " << (config.clipboardFilesOnPaste() ? "true" : "false") << endl;
+    outStream << "\t" << "clipboardFileSpeed = " << config.clipboardFileSpeed() << endl;
+    outStream << "\t" << "clipboardFileLimit = " << config.clipboardFileLimit() << endl;
 
     if (config.hasSwitchDelay())
         outStream << "\t" << "switchDelay = " << config.switchDelay() << endl;

@@ -39,6 +39,7 @@ elseif (APPLE)
     set(platform_headers)
 elseif (UNIX)
     set(platform_sources
+        platform/XWindowsClipboardConverterTests.cpp
         platform/XWindowsClipboardTests.cpp
         platform/XWindowsKeyStateTests.cpp
         platform/XWindowsScreenSaverTests.cpp

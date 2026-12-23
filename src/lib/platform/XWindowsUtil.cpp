@@ -1378,7 +1378,8 @@ XWindowsUtil::getWindowProperty(Display* display, Window window,
             break;
 
         case 32:
-            numBytes = 4 * numItems;
+            // xlib returns these as long, which is 8 bytes on 64 bit systems
+            numBytes = sizeof(long) * numItems;
             offset  += numItems;
             break;
         }

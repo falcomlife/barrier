@@ -402,6 +402,7 @@ void MainWindow::updateFromLogLine(const QString &line)
     // TODO: this code makes Andrew cry
     checkConnected(line);
     checkFingerprint(line);
+    checkClipboardFiles(line);
 }
 
 void MainWindow::checkConnected(const QString& line)
@@ -423,6 +424,18 @@ void MainWindow::checkConnected(const QString& line)
             appConfig().setStartedBefore(true);
             appConfig().saveSettings();
         }
+    }
+}
+
+void MainWindow::checkClipboardFiles(const QString& line)
+{
+    // files are transferred in the background and that can take a while, so let the user know
+    // what's going on. The messages about small files are less important, they use INFO.
+    QRegExp regex(".*(NOTE|WARNING): clipboard: (.*)");
+    if (m_pTrayIcon && regex.exactMatch(line)) {
+        m_pTrayIcon->showMessage("Barrier", regex.cap(2),
+                                 regex.cap(1) == "NOTE" ? QSystemTrayIcon::Information
+                                                        : QSystemTrayIcon::Warning);
     }
 }
 

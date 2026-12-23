@@ -53,6 +53,15 @@ public:
     //! Test if clipboard is owned by barrier
     static bool            isOwnedByBarrier();
 
+    //! Get the format that marks the clipboard as owned by barrier
+    static UINT            getOwnershipFormat();
+
+    //! Log the available formats
+    /*!
+    Must be called between a successful open() and close().
+    */
+    void                logFormats() const;
+
     // IClipboard overrides
     virtual bool        empty();
     virtual void add(EFormat, const std::string& data);
@@ -70,8 +79,6 @@ private:
     UINT convertFormatToWin32(EFormat) const;
     HANDLE convertTextToWin32(const std::string& data) const;
     std::string convertTextFromWin32(HANDLE) const;
-
-    static UINT            getOwnershipFormat();
 
 private:
     typedef std::vector<IMSWindowsClipboardConverter*> ConverterList;

@@ -995,6 +995,41 @@ Double click on a screen to edit its settings.</source>
         <source>Enable clipboard sharing</source>
         <translation>启用剪切板共享</translation>
     </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>Transfer copied files</source>
+        <translation>传输复制的文件</translation>
+    </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>when they are pasted</source>
+        <translation>粘贴时</translation>
+    </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>when switching screens</source>
+        <translation>切换屏幕时自动</translation>
+    </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>Maximum speed for files</source>
+        <translation>文件传输速度上限</translation>
+    </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>unlimited</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>Maximum size of files</source>
+        <translation>文件大小上限</translation>
+    </message>
+    <message>
+        <location filename="../../src/ServerConfigDialogBase.ui"/>
+        <source>don't transfer files</source>
+        <translation>不传输文件</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialog</name>

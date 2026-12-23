@@ -22,6 +22,7 @@
 #include "platform/MSWindowsDropTarget.h"
 #include "client/Client.h"
 #include "platform/MSWindowsClipboard.h"
+#include "platform/MSWindowsRemoteFiles.h"
 #include "platform/MSWindowsDesks.h"
 #include "platform/MSWindowsEventQueueBuffer.h"
 #include "platform/MSWindowsKeyState.h"
@@ -144,6 +145,7 @@ MSWindowsScreen::MSWindowsScreen(
         LOG((CLOG_DEBUG "window is 0x%08x", m_window));
 
         OleInitialize(0);
+        MSWindowsRemoteFiles::allowAccess();
         m_dropWindow = createDropWindow(m_class, "DropWindow");
         m_dropTarget = new MSWindowsDropTarget();
         RegisterDragDrop(m_dropWindow, m_dropTarget);
@@ -172,6 +174,7 @@ MSWindowsScreen::~MSWindowsScreen()
     assert(s_screen != NULL);
 
     disable();
+    m_remoteFiles.reset();
     m_events->adoptBuffer(NULL);
     m_events->removeHandler(Event::kSystem, m_events->getSystemTarget());
     delete m_keyState;
@@ -377,8 +380,22 @@ void MSWindowsScreen::send_drag_thread()
 }
 
 bool
-MSWindowsScreen::setClipboard(ClipboardID, const IClipboard* src)
+MSWindowsScreen::setClipboard(ClipboardID id, const IClipboard* src)
 {
+    // there's just one clipboard on windows, so text that has merely been
+    // selected on an X11 screen ends up here too.  it must not replace images
+    // or files because these are always copied on purpose.
+    if (id == kClipboardSelection &&
+        (IsClipboardFormatAvailable(CF_DIB) || IsClipboardFormatAvailable(CF_HDROP) ||
+         MSWindowsRemoteFiles::hasVirtualFiles())) {
+        LOG((CLOG_DEBUG "ignoring selection, there's an image or a file on the clipboard"));
+        return true;
+    }
+
+    if (src != NULL && setRemoteFiles(src)) {
+        return true;
+    }
+
     MSWindowsClipboard dst(m_window);
     if (src != NULL) {
         // save clipboard data
@@ -393,6 +410,39 @@ MSWindowsScreen::setClipboard(ClipboardID, const IClipboard* src)
         dst.close();
         return true;
     }
+}
+
+bool
+MSWindowsScreen::setRemoteFiles(const IClipboard* src)
+{
+    if (!src->open(0)) {
+        return false;
+    }
+    ClipboardFileList list = ClipboardFileList::parse(src->get(IClipboard::kFiles));
+    MSWindowsRemoteFiles::Formats formats;
+    if (list.remoteID != 0) {
+        // mark clipboard as being owned by barrier
+        formats.push_back(std::make_pair(MSWindowsClipboard::getOwnershipFormat(),
+                                std::string(1, '\0')));
+        if (src->has(IClipboard::kBitmap)) {
+            formats.push_back(std::make_pair(UINT(CF_DIB), src->get(IClipboard::kBitmap)));
+        }
+    }
+    src->close();
+
+    std::shared_ptr<RemoteClipboardFiles> files = RemoteClipboardFiles::find(list.remoteID);
+    if (!files) {
+        return false;
+    }
+    if (!m_remoteFiles) {
+        m_remoteFiles.reset(new MSWindowsRemoteFiles);
+    }
+    if (!m_remoteFiles->setClipboard(files, formats)) {
+        // transfer them right now, that doesn't have any special requirements
+        files->start();
+        return false;
+    }
+    return true;
 }
 
 void
@@ -493,7 +543,19 @@ bool
 MSWindowsScreen::getClipboard(ClipboardID, IClipboard* dst) const
 {
     MSWindowsClipboard src(m_window);
-    Clipboard::copy(dst, &src);
+    if (Clipboard::copy(dst, &src)) {
+        bool isEmpty = true;
+        if (dst->open(dst->getTime())) {
+            for (SInt32 format = 0; format != IClipboard::kNumFormats; ++format) {
+                isEmpty = isEmpty && !dst->has(static_cast<IClipboard::EFormat>(format));
+            }
+            dst->close();
+        }
+        if (isEmpty && src.open(0)) {
+            src.logFormats();
+            src.close();
+        }
+    }
     return true;
 }
 

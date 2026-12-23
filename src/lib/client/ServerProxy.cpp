@@ -32,6 +32,7 @@
 #include "base/IEventQueue.h"
 #include "base/TMethodEventJob.h"
 #include "base/XBase.h"
+#include "common/DataDirectories.h"
 
 #include <memory>
 
@@ -39,7 +40,8 @@
 // ServerProxy
 //
 
-ServerProxy::ServerProxy(Client* client, barrier::IStream* stream, IEventQueue* events) :
+ServerProxy::ServerProxy(Client* client, barrier::IStream* stream, SInt16 minorVersion,
+                         IEventQueue* events) :
     m_client(client),
     m_stream(stream),
     m_seqNum(0),
@@ -72,6 +74,12 @@ ServerProxy::ServerProxy(Client* client, barrier::IStream* stream, IEventQueue* 
                             this,
                             new TMethodEventJob<ServerProxy>(this,
                                 &ServerProxy::handleClipboardSendingEvent));
+
+    if (minorVersion >= 7) {
+        m_clipboardFiles.reset(new ClipboardFileTransfer(m_events, m_stream,
+                                m_client->getClipboardFileOptions(),
+                                barrier::DataDirectories::profile() / "clipboard"));
+    }
 
     // send heartbeat
     setKeepAliveRate(kKeepAliveRate);
@@ -316,6 +324,18 @@ ServerProxy::parseMessage(const UInt8* code)
         dragInfoReceived();
     }
 
+    else if (m_clipboardFiles && memcmp(code, kMsgQClipboardFile, 4) == 0) {
+        if (!m_clipboardFiles->handleRequest()) {
+            throw XBadClient("invalid request for clipboard files");
+        }
+    }
+
+    else if (m_clipboardFiles && memcmp(code, kMsgDClipboardFile, 4) == 0) {
+        if (!m_clipboardFiles->handleData()) {
+            throw XBadClient("invalid clipboard file data");
+        }
+    }
+
     else if (memcmp(code, kMsgCClose, 4) == 0) {
         // server wants us to hangup
         LOG((CLOG_DEBUG1 "recv close"));
@@ -364,6 +384,11 @@ ServerProxy::onInfoChanged()
 bool
 ServerProxy::onGrabClipboard(ClipboardID id)
 {
+    // the files we've got from the server aren't on our clipboard anymore
+    if (m_clipboardFiles) {
+        m_clipboardFiles->cancelFetch(id);
+    }
+
     LOG((CLOG_DEBUG1 "sending clipboard %d changed", id));
     ProtocolUtil::writef(m_stream, kMsgCClipboard, id, m_seqNum);
     return true;
@@ -372,7 +397,18 @@ ServerProxy::onGrabClipboard(ClipboardID id)
 void
 ServerProxy::onClipboardChanged(ClipboardID id, const IClipboard* clipboard)
 {
-    std::string data = IClipboard::marshall(clipboard);
+    // our files mean nothing to the server
+    Clipboard sent;
+    Clipboard::copy(&sent, clipboard);
+    if (m_clipboardFiles) {
+        m_clipboardFiles->offerFiles(id, sent);
+    }
+    else if (sent.open(0)) {
+        sent.remove(IClipboard::kFiles);
+        sent.close();
+    }
+
+    std::string data = sent.marshall();
     LOG((CLOG_DEBUG "sending clipboard %d seqnum=%d", id, m_seqNum));
 
     StreamChunker::sendClipboard(data, data.size(), id, m_seqNum, m_events, this);
@@ -577,6 +613,15 @@ ServerProxy::setClipboard()
         // forward
         Clipboard clipboard;
         clipboard.unmarshall(dataCached, 0);
+        if (m_clipboardFiles) {
+            m_clipboardFiles->fetchFiles(id, clipboard, [this, id](const Clipboard& files) {
+                m_client->setClipboard(id, &files);
+            });
+        }
+        else if (clipboard.open(0)) {
+            clipboard.remove(IClipboard::kFiles);
+            clipboard.close();
+        }
         m_client->setClipboard(id, &clipboard);
 
         LOG((CLOG_INFO "clipboard was updated"));
@@ -598,6 +643,9 @@ ServerProxy::grabClipboard()
     }
 
     // forward
+    if (m_clipboardFiles) {
+        m_clipboardFiles->cancelFetch(id);
+    }
     m_client->grabClipboard(id);
 }
 
@@ -903,7 +951,7 @@ ServerProxy::dragInfoReceived()
 void
 ServerProxy::handleClipboardSendingEvent(const Event& event, void*)
 {
-    ClipboardChunk::send(m_stream, event.getData());
+    ClipboardChunk::send(m_stream, *static_cast<ClipboardChunk*>(event.getDataObject()));
 }
 
 void

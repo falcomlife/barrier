@@ -23,6 +23,8 @@
 #include "platform/XWindowsClipboardUTF8Converter.h"
 #include "platform/XWindowsClipboardHTMLConverter.h"
 #include "platform/XWindowsClipboardBMPConverter.h"
+#include "platform/XWindowsClipboardFilesConverter.h"
+#include "platform/XWindowsClipboardPNGConverter.h"
 #include "platform/XWindowsUtil.h"
 #include "mt/Thread.h"
 #include "arch/Arch.h"
@@ -30,9 +32,19 @@
 #include "base/Stopwatch.h"
 #include "common/stdvector.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <X11/Xatom.h>
+#if HAVE_POLL
+#    include <poll.h>
+#endif
+
+// how long to wait for an answer of the clipboard owner (in seconds)
+static const double kDefaultTimeout = 0.25;    // FIXME -- is this too short?
+
+// the same for data that might not be readily available
+static const double kLongTimeout    = 3.0;
 
 //
 // XWindowsClipboard
@@ -68,6 +80,8 @@ XWindowsClipboard::XWindowsClipboard(IXWindowsImpl* impl, Display* display,
                                 "_MOTIF_CLIP_LOCK_ACCESS_VALID", False);
     m_atomGDKSelection    = m_impl->XInternAtom(m_display, "GDK_SELECTION",
                                                 False);
+    m_atomGnomeCopiedFiles = m_impl->XInternAtom(m_display,
+                                "x-special/gnome-copied-files", False);
 
     // set selection atom based on clipboard id
     switch (id) {
@@ -82,10 +96,17 @@ XWindowsClipboard::XWindowsClipboard(IXWindowsImpl* impl, Display* display,
     }
 
     // add converters, most desired first
+    if (id == kClipboardClipboard) {
+        m_converters.push_back(new XWindowsClipboardFilesConverter(m_display,
+                                XWindowsClipboardFilesConverter::kGnomeCopiedFiles));
+        m_converters.push_back(new XWindowsClipboardFilesConverter(m_display,
+                                XWindowsClipboardFilesConverter::kUriList));
+    }
     m_converters.push_back(new XWindowsClipboardHTMLConverter(m_display,
                                 "text/html"));
     m_converters.push_back(new XWindowsClipboardHTMLConverter(m_display,
                                 "application/x-moz-nativehtml"));
+    m_converters.push_back(new XWindowsClipboardPNGConverter(m_display));
     m_converters.push_back(new XWindowsClipboardBMPConverter(m_display));
     m_converters.push_back(new XWindowsClipboardUTF8Converter(m_display,
                                 "text/plain;charset=UTF-8"));
@@ -108,6 +129,9 @@ XWindowsClipboard::XWindowsClipboard(IXWindowsImpl* impl, Display* display,
 
 XWindowsClipboard::~XWindowsClipboard()
 {
+    for (const auto& files : m_remoteFiles) {
+        files.first->removeObserver(files.second);
+    }
     clearReplies();
     clearConverters();
 }
@@ -187,11 +211,19 @@ XWindowsClipboard::addSimpleRequest(Window requestor,
         IXWindowsClipboardConverter* converter = getConverter(target);
         if (converter != NULL) {
             IClipboard::EFormat clipboardFormat = converter->getFormat();
+            if (clipboardFormat == kFiles && m_added[clipboardFormat] &&
+                addRemoteFilesRequest(requestor, target, time, property)) {
+                return true;
+            }
             if (m_added[clipboardFormat]) {
                 try {
                     data   = converter->fromIClipboard(m_data[clipboardFormat]);
                     format = converter->getDataSize();
                     type   = converter->getAtom();
+                    if (data.empty() && !m_data[clipboardFormat].empty()) {
+                        // cannot convert
+                        type = None;
+                    }
                 }
                 catch (...) {
                     // ignore -- cannot convert
@@ -213,6 +245,71 @@ XWindowsClipboard::addSimpleRequest(Window requestor,
         insertReply(new Reply(requestor, target, time));
         return false;
     }
+}
+
+bool
+XWindowsClipboard::addRemoteFilesRequest(Window requestor,
+                Atom target, ::Time time, Atom property)
+{
+    ClipboardFileList list = ClipboardFileList::parse(m_data[kFiles]);
+    if (list.remoteID == 0) {
+        return false;
+    }
+    std::shared_ptr<RemoteClipboardFiles> files = RemoteClipboardFiles::find(list.remoteID);
+    if (!files) {
+        LOG((CLOG_WARN "the files on the clipboard aren't available anymore"));
+        return false;
+    }
+
+    LOG((CLOG_DEBUG "files requested by 0x%08x", requestor));
+    Reply* reply = new Reply(requestor, target, time, property, std::string(), target, 8);
+    reply->m_files = files;
+    insertReply(reply);
+
+    if (m_remoteFiles.count(files) == 0) {
+        std::weak_ptr<RemoteClipboardFiles> observed = files;
+        m_remoteFiles[files] = files->addObserver([this, observed]() {
+            if (std::shared_ptr<RemoteClipboardFiles> files = observed.lock()) {
+                handleRemoteFilesChanged(files);
+            }
+        });
+    }
+    files->start();
+    handleRemoteFilesChanged(files);
+    return true;
+}
+
+void
+XWindowsClipboard::handleRemoteFilesChanged(const std::shared_ptr<RemoteClipboardFiles>& files)
+{
+    const RemoteClipboardFiles::EState state = files->getState();
+    if (state != RemoteClipboardFiles::kReceived && state != RemoteClipboardFiles::kFailed) {
+        return;
+    }
+
+    auto observed = m_remoteFiles.find(files);
+    if (observed != m_remoteFiles.end()) {
+        files->removeObserver(observed->second);
+        m_remoteFiles.erase(observed);
+    }
+
+    const std::string data = files->getList().serialize();
+    for (auto& replies : m_replies) {
+        for (Reply* reply : replies.second) {
+            if (reply->m_files != files) {
+                continue;
+            }
+            reply->m_files.reset();
+            if (state == RemoteClipboardFiles::kReceived) {
+                reply->m_data = getConverter(reply->m_target)->fromIClipboard(data);
+            }
+            else {
+                // send a failure
+                reply->m_property = None;
+            }
+        }
+    }
+    pushReplies();
 }
 
 bool
@@ -528,6 +625,17 @@ XWindowsClipboard::icccmFillCache()
     const UInt32 numTargets = data.size() / sizeof(Atom);
     LOG((CLOG_DEBUG "  available targets: %s", XWindowsUtil::atomsToString(m_display, targets, numTargets).c_str()));
 
+    auto isInList = [targets, numTargets](Atom atom) {
+        return std::find(targets, targets + numTargets, atom) != targets + numTargets;
+    };
+    bool isListReliable = false;
+    for (const IXWindowsClipboardConverter* converter : m_converters) {
+        const IClipboard::EFormat format = converter->getFormat();
+        if ((format == kFiles || format == kBitmap) && isInList(converter->getAtom())) {
+            isListReliable = true;
+        }
+    }
+
     // try each converter in order (because they're in order of
     // preference).
     for (ConverterList::const_iterator index = m_converters.begin();
@@ -557,17 +665,48 @@ XWindowsClipboard::icccmFillCache()
             continue;
         }
 
+        // files and images are different.  there's no need to ask for them if
+        // they aren't in the list, but if they are then the owner might have
+        // to do some work (like compressing a screenshot) before it replies.
+        // in that case don't ask for anything else that's not in the list
+        // either, since some owners reply with garbage instead of an error.
+        IClipboard::EFormat format = converter->getFormat();
+        const bool isListed = isInList(target);
+        double timeout = kDefaultTimeout;
+        if (format == kFiles || format == kBitmap) {
+            if (!isListed) {
+                continue;
+            }
+            timeout = kLongTimeout;
+        }
+        else if (isListReliable && !isListed) {
+            continue;
+        }
+
         // get the data
         Atom actualTarget;
         std::string targetData;
-        if (!icccmGetSelection(target, &actualTarget, &targetData)) {
+        if (!icccmGetSelection(target, &actualTarget, &targetData, timeout)) {
             LOG((CLOG_DEBUG1 "  no data for target %s", XWindowsUtil::atomToString(m_display, target).c_str()));
             continue;
         }
 
+        std::string converted = converter->toIClipboard(targetData);
+        if (converted.empty()) {
+            // there might be another target we can make sense of.  some owners
+            // even send empty data for targets they don't support at all.
+            LOG((CLOG_DEBUG1 "  no usable data for target %s", XWindowsUtil::atomToString(m_display, target).c_str()));
+            continue;
+        }
+        if (format == kFiles) {
+            // this changes even if the same files are copied again
+            ClipboardFileList files = ClipboardFileList::parse(converted);
+            files.revision = std::to_string(icccmGetTime());
+            converted = files.serialize();
+        }
+
         // add to clipboard and note we've done it
-        IClipboard::EFormat format = converter->getFormat();
-        m_data[format]  = converter->toIClipboard(targetData);
+        m_data[format]  = converted;
         m_added[format] = true;
         LOG((CLOG_DEBUG "added format %d for target %s (%u %s)", format, XWindowsUtil::atomToString(m_display, target).c_str(), targetData.size(), targetData.size() == 1 ? "byte" : "bytes"));
     }
@@ -575,7 +714,7 @@ XWindowsClipboard::icccmFillCache()
 
 bool
 XWindowsClipboard::icccmGetSelection(Atom target,
-                Atom* actualTarget, std::string* data) const
+                Atom* actualTarget, std::string* data, double timeout) const
 {
     assert(actualTarget != NULL);
     assert(data         != NULL);
@@ -583,7 +722,7 @@ XWindowsClipboard::icccmGetSelection(Atom target,
     // request data conversion
     CICCCMGetClipboard getter(m_window, m_time, m_atomData);
     if (!getter.readClipboard(m_display, m_selection,
-                                target, actualTarget, data)) {
+                                target, actualTarget, data, timeout)) {
         LOG((CLOG_DEBUG1 "can't get data for selection target %s", XWindowsUtil::atomToString(m_display, target).c_str()));
         LOGC(getter.m_error, (CLOG_WARN "ICCCM violation by clipboard owner"));
         return false;
@@ -1000,6 +1139,11 @@ XWindowsClipboard::sendReply(Reply* reply)
 {
     assert(reply != NULL);
 
+    // can't do anything yet if we're still waiting for the data
+    if (reply->m_files) {
+        return false;
+    }
+
     // bail out immediately if reply is done
     if (reply->m_done) {
         LOG((CLOG_DEBUG1 "clipboard: finished reply to 0x%08x,%d,%d", reply->m_requestor, reply->m_target, reply->m_property));
@@ -1232,13 +1376,21 @@ Atom XWindowsClipboard::getTargetsData(std::string& data, int* format) const
     XWindowsUtil::appendAtomData(data, m_atomMultiple);
     XWindowsUtil::appendAtomData(data, m_atomTimestamp);
 
+    // some applications (most notably nautilus) read the gnome format as soon
+    // as it appears on the clipboard, not just when files are pasted.  that
+    // would start the transfer right away if the files aren't here yet.  they
+    // also support uri lists, which they don't read until they need them.
+    const bool remoteFiles = m_added[kFiles] &&
+                                ClipboardFileList::parse(m_data[kFiles]).remoteID != 0;
+
     // add targets we can convert to
     for (ConverterList::const_iterator index = m_converters.begin();
                                 index != m_converters.end(); ++index) {
         IXWindowsClipboardConverter* converter = *index;
 
         // skip formats we don't have
-        if (m_added[converter->getFormat()]) {
+        if (m_added[converter->getFormat()] &&
+            !(remoteFiles && converter->getAtom() == m_atomGnomeCopiedFiles)) {
             XWindowsUtil::appendAtomData(data, converter->getAtom());
         }
     }
@@ -1285,7 +1437,8 @@ XWindowsClipboard::CICCCMGetClipboard::~CICCCMGetClipboard()
 
 bool
 XWindowsClipboard::CICCCMGetClipboard::readClipboard(Display* display,
-                Atom selection, Atom target, Atom* actualTarget, std::string* data)
+                Atom selection, Atom target, Atom* actualTarget, std::string* data,
+                double maxWait)
 {
     assert(actualTarget != NULL);
     assert(data         != NULL);
@@ -1327,18 +1480,17 @@ XWindowsClipboard::CICCCMGetClipboard::readClipboard(Display* display,
     XEvent xevent;
     std::vector<XEvent> events;
     Stopwatch timeout(false);    // timer not stopped, not triggered
-    static const double s_timeout = 0.25;    // FIXME -- is this too short?
-    bool noWait = false;
     while (!m_done && !m_failed) {
         // fail if timeout has expired
-        if (timeout.getTime() >= s_timeout) {
+        const double remaining = maxWait - timeout.getTime();
+        if (remaining <= 0.0) {
             m_failed = true;
             break;
         }
 
         // process events if any otherwise sleep
-        if (noWait || XPending(display) > 0) {
-            while (!m_done && !m_failed && (noWait || XPending(display) > 0)) {
+        if (XPending(display) > 0) {
+            while (!m_done && !m_failed && XPending(display) > 0) {
                 XNextEvent(display, &xevent);
                 if (!processEvent(display, &xevent)) {
                     // not processed so save it
@@ -1348,16 +1500,25 @@ XWindowsClipboard::CICCCMGetClipboard::readClipboard(Display* display,
                     // reset timer since we've made some progress
                     timeout.reset();
 
-                    // don't sleep anymore, just block waiting for events.
-                    // we're assuming here that the clipboard owner will
-                    // complete the protocol correctly.  if we continue to
-                    // sleep we'll get very bad performance.
-                    noWait = true;
+                    // the owner is alive, so give it more time to send the
+                    // rest.  don't wait forever though because not every
+                    // owner completes the protocol correctly.
+                    maxWait = std::max(maxWait, kLongTimeout);
                 }
             }
         }
         else {
-            ARCH->sleep(0.01);
+#if HAVE_POLL
+            // this returns as soon as there's an event.  large amounts of data
+            // arrive in many small pieces, so sleeping would be very slow.
+            struct pollfd pfd;
+            pfd.fd      = ConnectionNumber(display);
+            pfd.events  = POLLIN;
+            pfd.revents = 0;
+            poll(&pfd, 1, static_cast<int>(1000.0 * remaining) + 1);
+#else
+            ARCH->sleep(0.001);
+#endif
         }
     }
 
@@ -1439,14 +1600,10 @@ XWindowsClipboard::CICCCMGetClipboard::processEvent(
     }
 
     // note if incremental.  if we're already incremental then the
-    // selection owner is busted.  if the INCR property has no size
-    // then the selection owner is busted.
+    // selection owner is busted.  the INCR property is supposed to contain
+    // the size but some owners (e.g. xclip) don't provide it.
     if (target == m_atomIncr) {
         if (m_incr) {
-            m_failed = true;
-            m_error  = true;
-        }
-        else if (m_data->size() == oldSize) {
             m_failed = true;
             m_error  = true;
         }

@@ -19,6 +19,7 @@
 #pragma once
 
 #include "barrier/clipboard_types.h"
+#include "barrier/ClipboardFiles.h"
 #include "barrier/IClipboard.h"
 #include "common/stdmap.h"
 #include "common/stdlist.h"
@@ -26,6 +27,7 @@
 #include "XWindowsImpl.h"
 
 #include <X11/Xlib.h>
+#include <memory>
 
 class IXWindowsClipboardConverter;
 
@@ -116,6 +118,17 @@ private:
                             Window requestor, Atom target,
                             ::Time time, Atom property);
 
+    // add a request for files that have to be transferred first.  the reply
+    // is sent when that's done.  returns false if the files aren't available.
+    bool                addRemoteFilesRequest(
+                            Window requestor, Atom target,
+                            ::Time time, Atom property);
+
+    // send the replies that are waiting for the given files if they've
+    // arrived (or if it's certain that they won't)
+    void                handleRemoteFilesChanged(
+                            const std::shared_ptr<RemoteClipboardFiles>& files);
+
     // if not already checked then see if the cache is stale and, if so,
     // clear it.  this has the side effect of updating m_timeOwned.
     void                checkCache() const;
@@ -144,7 +157,8 @@ private:
         // cannot be performed (in which case *actualTarget == None).
         bool            readClipboard(Display* display,
                             Atom selection, Atom target,
-                            Atom* actualTarget, std::string* data);
+                            Atom* actualTarget, std::string* data,
+                            double maxWait);
 
     private:
         bool            processEvent(Display* display, XEvent* event);
@@ -243,6 +257,10 @@ private:
 
         // index of next byte in m_data to send
         UInt32            m_ptr;
+
+        // the files we're waiting for before we can reply, normally NULL
+        std::shared_ptr<RemoteClipboardFiles>
+                        m_files;
     };
     typedef std::list<Reply*> ReplyList;
     typedef std::map<Window, ReplyList> ReplyMap;
@@ -250,7 +268,8 @@ private:
 
     // ICCCM interoperability methods
     void                icccmFillCache();
-    bool icccmGetSelection(Atom target, Atom* actualTarget, std::string* data) const;
+    bool icccmGetSelection(Atom target, Atom* actualTarget, std::string* data,
+                           double timeout = 0.25) const;
     Time                icccmGetTime() const;
 
     // motif interoperability methods
@@ -306,6 +325,10 @@ private:
     ReplyMap            m_replies;
     ReplyEventMask        m_eventMasks;
 
+    // files that replies are waiting for and our observer ids
+    std::map<std::shared_ptr<RemoteClipboardFiles>, UInt32>
+                        m_remoteFiles;
+
     // clipboard format converters
     ConverterList        m_converters;
 
@@ -322,6 +345,7 @@ private:
     Atom                m_atomMotifClipHeader;
     Atom                m_atomMotifClipAccess;
     Atom                m_atomGDKSelection;
+    Atom                m_atomGnomeCopiedFiles;
 };
 
 //! Clipboard format converter interface

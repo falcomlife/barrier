@@ -25,6 +25,7 @@
 #include "platform/synwinhk.h"
 #include "mt/CondVar.h"
 #include "mt/Mutex.h"
+#include <memory>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
@@ -36,6 +37,7 @@ class MSWindowsKeyState;
 class MSWindowsScreenSaver;
 class Thread;
 class MSWindowsDropTarget;
+class MSWindowsRemoteFiles;
 
 //! Implementation of IPlatformScreen for Microsoft Windows
 class MSWindowsScreen : public PlatformScreen {
@@ -186,6 +188,10 @@ private: // HACK
     // fix timer callback
     void                handleFixes(const Event&, void*);
 
+    // put files on the clipboard that are transferred when they're pasted.
+    // returns false if there aren't any on the given clipboard.
+    bool                setRemoteFiles(const IClipboard* src);
+
     // fix the clipboard viewer chain
     void                fixClipboardViewer();
 
@@ -294,6 +300,9 @@ private:
     HWND                m_window;
     HWND                m_nextClipboardWindow;
     bool                m_ownClipboard;
+    // created when it's needed for the first time
+    std::unique_ptr<MSWindowsRemoteFiles>
+                        m_remoteFiles;
 
     // one desk per desktop and a cond var to communicate with it
     MSWindowsDesks*    m_desks;

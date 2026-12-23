@@ -1,0 +1,1 @@
+Fixed a memory leak that occurred each time the clipboard was sent to another screen.

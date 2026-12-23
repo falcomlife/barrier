@@ -744,6 +744,15 @@ Config::readSectionOptions(ConfigReadContext& s)
 		else if (name == "clipboardSharing") {
 			addOption("", kOptionClipboardSharing, s.parseBoolean(value));
 		}
+		else if (name == "clipboardFileLimit") {
+			addOption("", kOptionClipboardFileLimit, s.parseInt(value));
+		}
+		else if (name == "clipboardFileSpeed") {
+			addOption("", kOptionClipboardFileSpeed, s.parseInt(value));
+		}
+		else if (name == "clipboardFilesOnPaste") {
+			addOption("", kOptionClipboardFilesOnPaste, s.parseBoolean(value));
+		}
 
 		else {
 			handled = false;
@@ -1360,6 +1369,15 @@ Config::getOptionName(OptionID id)
 	if (id == kOptionClipboardSharing) {
 		return "clipboardSharing";
 	}
+	if (id == kOptionClipboardFileLimit) {
+		return "clipboardFileLimit";
+	}
+	if (id == kOptionClipboardFileSpeed) {
+		return "clipboardFileSpeed";
+	}
+	if (id == kOptionClipboardFilesOnPaste) {
+		return "clipboardFilesOnPaste";
+	}
 	return NULL;
 }
 
@@ -1376,7 +1394,8 @@ std::string Config::getOptionValue(OptionID id, OptionValue value)
 		id == kOptionRelativeMouseMoves ||
 		id == kOptionWin32KeepForeground ||
 		id == kOptionScreenPreserveFocus ||
-		id == kOptionClipboardSharing) {
+		id == kOptionClipboardSharing ||
+		id == kOptionClipboardFilesOnPaste) {
 		return (value != 0) ? "true" : "false";
 	}
 	if (id == kOptionModifierMapForShift ||
@@ -1411,7 +1430,9 @@ std::string Config::getOptionValue(OptionID id, OptionValue value)
 	if (id == kOptionHeartbeat ||
 		id == kOptionScreenSwitchCornerSize ||
 		id == kOptionScreenSwitchDelay ||
-		id == kOptionScreenSwitchTwoTap) {
+		id == kOptionScreenSwitchTwoTap ||
+		id == kOptionClipboardFileLimit ||
+		id == kOptionClipboardFileSpeed) {
 		return barrier::string::sprintf("%d", value);
 	}
 	if (id == kOptionScreenSwitchCorners) {

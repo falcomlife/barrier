@@ -31,9 +31,13 @@
 // 1.4:  adds crypto support
 // 1.5:  adds file transfer and removes home brew crypto
 // 1.6:  adds clipboard streaming
+// 1.7:  adds files on the clipboard
 // NOTE: with new version, barrier minor version should increment
 static const SInt16        kProtocolMajorVersion = 1;
-static const SInt16        kProtocolMinorVersion = 6;
+static const SInt16        kProtocolMinorVersion = 7;
+
+// oldest protocol version that a server may have for our client to connect to
+static const SInt16        kProtocolMinServerMinorVersion = 6;
 
 // default contact port number
 static const UInt16        kDefaultPort = 24800;
@@ -281,6 +285,12 @@ extern const char*        kMsgDFileTransfer;
 // of each object's directory.
 extern const char*        kMsgDDragInfo;
 
+// clipboard file data:  primary <-> secondary
+// response to kMsgQClipboardFile.  $1, $2, $3 are the same as in the request.
+// $4 = 0 if $5 is the requested data and 1 if the data isn't available, in
+// which case $5 is the reason.
+extern const char*        kMsgDClipboardFile;
+
 //
 // query codes
 //
@@ -288,6 +298,13 @@ extern const char*        kMsgDDragInfo;
 // query screen info:  primary -> secondary
 // client should reply with a kMsgDInfo.
 extern const char*        kMsgQInfo;
+
+// query clipboard file data:  primary <-> secondary
+// asks for a piece of a file on the clipboard.  $1 = the offer that the other
+// side has put on the clipboard, $2 = index of the file, $3 = index of the
+// piece (all pieces but the last one have the same size).  index 0xffffffff
+// is the list of files itself.
+extern const char*        kMsgQClipboardFile;
 
 
 //

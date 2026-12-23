@@ -256,6 +256,11 @@ if (UNIX)
             list (APPEND libs Xi)
         endif()
 
+        # images on the clipboard
+        find_package (PNG 1.6 REQUIRED)
+        include_directories (${PNG_INCLUDE_DIRS})
+        list (APPEND libs ${PNG_LIBRARIES})
+
     endif()
 
     # For config.h, set some static values; it may be a good idea to make

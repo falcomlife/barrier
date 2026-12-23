@@ -36,7 +36,7 @@ At the moment, barrier is not compatible with synergy. Barrier needs to be insta
 
 Whereas Synergy has moved beyond its goals from the 1.x era, Barrier aims to maintain that simplicity.
 Barrier will let you use your keyboard and mouse from one computer to control one or more other computers.
-Clipboard sharing is supported.
+Clipboard sharing is supported, including images and files.
 That's it.
 
 ### Project goals
@@ -87,6 +87,30 @@ specific packages.
 **Q: Does drag and drop work on linux?**
 
 > A: No *(see [#855](https://github.com/debauchee/barrier/issues/855) if you'd like to change that)*
+
+
+**Q: How do I copy files between Windows and Linux?**
+
+> A: Copy them like you always do (Ctrl+C), move the cursor to the other screen and paste them there (Ctrl+V). It works
+>    with any number of files and directories, and in both directions. All computers need a version of Barrier that supports this.
+>
+> The server's configuration has a few options for this ("Advanced server settings" in the GUI):
+>
+> | Option in `section: options` | Default | Meaning |
+> |:--|:--|:--|
+> | `clipboardFilesOnPaste` | `true`  | `true`: files are transferred when they're pasted. `false`: files are transferred in the background as soon as the cursor moves to the other screen, so that they're already there when they're pasted. |
+> | `clipboardFileSpeed`    | `10`    | Maximum speed in MB/s, `0` means unlimited. Regardless of this option the transfer slows down if the network gets congested so that mouse and keyboard remain responsive. |
+> | `clipboardFileLimit`    | `1024`  | Maximum total size in MB of the copied files, `0` disables the transfer of files. |
+>
+> - If files are transferred when they're pasted then Windows applications have to support "virtual files". Windows Explorer does
+>   but many others, such as instant messengers, don't. Use `clipboardFilesOnPaste = false` for these.
+>   For a similar reason files can't be pasted directly onto the desktop of Ubuntu but have to be pasted in the file manager.
+> - Files that are cut (Ctrl+X) are copied nevertheless.
+> - If files copied on Windows aren't recognized then make sure that "Elevate" isn't set to "Always" in Barrier's settings. Some versions of
+>   Windows don't let processes with system privileges see the files that a user has copied.
+> - Received files are kept in the subdirectory `clipboard` of Barrier's profile directory (`%LOCALAPPDATA%\Barrier` on Windows and
+>   `~/.local/share/barrier` on Linux). Only the most recent ones are kept.
+> - It's not supported on macOS yet.
 
 
 **Q: What OSes are supported?**

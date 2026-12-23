@@ -63,6 +63,13 @@ class ServerConfig : public BaseConfig
         bool ignoreAutoConfigClient() const { return m_IgnoreAutoConfigClient; }
         bool enableDragAndDrop() const { return m_EnableDragAndDrop; }
         bool clipboardSharing() const { return m_ClipboardSharing; }
+        // true if files are transferred when they're pasted, false if that's
+        // done as soon as the cursor moves to another screen
+        bool clipboardFilesOnPaste() const { return m_ClipboardFilesOnPaste; }
+        // in MB/s, 0 if unlimited
+        int clipboardFileSpeed() const { return m_ClipboardFileSpeed; }
+        // in MB, 0 if files aren't transferred
+        int clipboardFileLimit() const { return m_ClipboardFileLimit; }
 
         void saveSettings();
         void loadSettings();
@@ -92,6 +99,9 @@ class ServerConfig : public BaseConfig
         void setIgnoreAutoConfigClient(bool on) { m_IgnoreAutoConfigClient = on; }
         void setEnableDragAndDrop(bool on) { m_EnableDragAndDrop = on; }
         void setClipboardSharing(bool on) { m_ClipboardSharing = on; }
+        void setClipboardFilesOnPaste(bool on) { m_ClipboardFilesOnPaste = on; }
+        void setClipboardFileSpeed(int val) { m_ClipboardFileSpeed = val; }
+        void setClipboardFileLimit(int val) { m_ClipboardFileLimit = val; }
         QList<bool>& switchCorners() { return m_SwitchCorners; }
         std::vector<Hotkey>& hotkeys() { return m_Hotkeys; }
 
@@ -125,6 +135,9 @@ class ServerConfig : public BaseConfig
         bool m_IgnoreAutoConfigClient;
         bool m_EnableDragAndDrop;
         bool m_ClipboardSharing;
+        bool m_ClipboardFilesOnPaste;
+        int m_ClipboardFileSpeed;
+        int m_ClipboardFileLimit;
         MainWindow* m_pMainWindow;
 };
 

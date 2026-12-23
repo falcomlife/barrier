@@ -59,6 +59,10 @@ ServerConfigDialog::ServerConfigDialog(QWidget* parent, ServerConfig& config, co
     m_pCheckBoxEnableDragAndDrop->setChecked(serverConfig().enableDragAndDrop());
 
     m_pCheckBoxEnableClipboard->setChecked(serverConfig().clipboardSharing());
+    m_pWidgetClipboardFiles->setEnabled(serverConfig().clipboardSharing());
+    m_pComboClipboardFiles->setCurrentIndex(serverConfig().clipboardFilesOnPaste() ? 0 : 1);
+    m_pSpinBoxClipboardFileSpeed->setValue(serverConfig().clipboardFileSpeed());
+    m_pSpinBoxClipboardFileLimit->setValue(serverConfig().clipboardFileLimit());
 
     for (const Hotkey& hotkey : serverConfig().hotkeys()) {
         m_pListHotkeys->addItem(hotkey.text());
@@ -108,6 +112,9 @@ void ServerConfigDialog::accept()
     serverConfig().setIgnoreAutoConfigClient(m_pCheckBoxIgnoreAutoConfigClient->isChecked());
     serverConfig().setEnableDragAndDrop(m_pCheckBoxEnableDragAndDrop->isChecked());
     serverConfig().setClipboardSharing(m_pCheckBoxEnableClipboard->isChecked());
+    serverConfig().setClipboardFilesOnPaste(m_pComboClipboardFiles->currentIndex() == 0);
+    serverConfig().setClipboardFileSpeed(m_pSpinBoxClipboardFileSpeed->value());
+    serverConfig().setClipboardFileLimit(m_pSpinBoxClipboardFileLimit->value());
 
     // now that the dialog has been accepted, copy the new server config to the original one,
     // which is a reference to the one in MainWindow.

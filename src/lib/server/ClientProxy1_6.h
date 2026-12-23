@@ -32,6 +32,14 @@ public:
     virtual void        setClipboard(ClipboardID id, const IClipboard* clipboard);
     virtual bool        recvClipboard();
 
+protected:
+    // called before a clipboard is sent and after it's been received.  these
+    // take care of the files since their paths mean nothing to the other side.
+    virtual void        prepareSentClipboard(ClipboardID id, Clipboard& clipboard);
+    virtual void        handleReceivedClipboard(ClipboardID id, Clipboard& clipboard);
+
+    void                sendClipboardChangedEvent(ClipboardID id);
+
 private:
     void                handleClipboardSendingEvent(const Event&, void*);
 

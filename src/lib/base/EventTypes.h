@@ -705,7 +705,8 @@ public:
     ClipboardEvents() :
         m_clipboardGrabbed(Event::kUnknown),
         m_clipboardChanged(Event::kUnknown),
-        m_clipboardSending(Event::kUnknown) { }
+        m_clipboardSending(Event::kUnknown),
+        m_clipboardFileJobDone(Event::kUnknown) { }
 
     //! @name accessors
     //@{
@@ -733,12 +734,21 @@ public:
     */
     Event::Type        clipboardSending();
 
+    //! Clipboard file job done event type
+    /*!
+    Returns the clipboard file job done event type.  This is used by
+    ClipboardFileTransfer to get back to the event queue's thread after
+    files have been accessed.
+    */
+    Event::Type        clipboardFileJobDone();
+
     //@}
 
 private:
     Event::Type        m_clipboardGrabbed;
     Event::Type        m_clipboardChanged;
     Event::Type        m_clipboardSending;
+    Event::Type        m_clipboardFileJobDone;
 };
 
 class FileEvents : public EventTypes {

@@ -21,6 +21,7 @@
 #include "server/Config.h"
 #include "barrier/clipboard_types.h"
 #include "barrier/Clipboard.h"
+#include "barrier/ClipboardFileTransfer.h"
 #include "barrier/key_types.h"
 #include "barrier/mouse_types.h"
 #include "barrier/INode.h"
@@ -178,6 +179,10 @@ public:
 
     //! Return fake drag file list
     DragFileList        getFakeDragFileList() { return m_fakeDragFileList; }
+
+    //! Return settings for the transfer of files on the clipboard
+    const ClipboardFileOptions&
+                        getClipboardFileOptions() const { return m_clipboardFileOptions; }
 
     //@}
 
@@ -475,6 +480,7 @@ private:
     std::string m_dragFileExt;
     bool                m_ignoreFileTransfer;
     bool                m_enableClipboard;
+    ClipboardFileOptions    m_clipboardFileOptions;
 
     Thread*                m_sendDragInfoThread;
     bool                m_waitDragInfoThread;

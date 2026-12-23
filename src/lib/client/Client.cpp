@@ -352,6 +352,7 @@ Client::screensaver(bool activate)
 void
 Client::resetOptions()
 {
+    m_clipboardFileOptions = ClipboardFileOptions();
     m_screen->resetOptions();
 }
 
@@ -367,8 +368,10 @@ Client::setOptions(const OptionsList& options)
                 LOG((CLOG_NOTE "clipboard sharing is disabled"));
             }
             m_enableClipboard = *index;
-
-            break;
+        }
+        else if (index + 1 != options.end() &&
+                 m_clipboardFileOptions.set(id, static_cast<OptionValue>(*(index + 1)))) {
+            index++;
         }
     }
 
@@ -498,12 +501,12 @@ Client::setupConnection()
 }
 
 void
-Client::setupScreen()
+Client::setupScreen(SInt16 minorVersion)
 {
     assert(m_server == NULL);
 
     m_ready  = false;
-    m_server = new ServerProxy(this, m_stream, m_events);
+    m_server = new ServerProxy(this, m_stream, minorVersion, m_events);
     m_events->adoptHandler(m_events->forIScreen().shapeChanged(),
                             getEventTarget(),
                             new TMethodEventJob<Client>(this,
@@ -696,21 +699,29 @@ Client::handleHello(const Event&, void*)
     // check versions
     LOG((CLOG_DEBUG1 "got hello version %d.%d", major, minor));
     if (major < kProtocolMajorVersion ||
-        (major == kProtocolMajorVersion && minor < kProtocolMinorVersion)) {
+        (major == kProtocolMajorVersion && minor < kProtocolMinServerMinorVersion)) {
         sendConnectionFailedEvent(XIncompatibleClient(major, minor).what());
         cleanupTimer();
         cleanupConnection();
         return;
     }
 
+    // older servers reject clients that use a newer version than they do, so
+    // stick to what they know
+    SInt16 usedMinor = kProtocolMinorVersion;
+    if (major == kProtocolMajorVersion && minor < usedMinor) {
+        LOG((CLOG_NOTE "the server uses an older version of barrier, copying files is not possible"));
+        usedMinor = minor;
+    }
+
     // say hello back
-    LOG((CLOG_DEBUG1 "say hello version %d.%d", kProtocolMajorVersion, kProtocolMinorVersion));
+    LOG((CLOG_DEBUG1 "say hello version %d.%d", kProtocolMajorVersion, usedMinor));
     ProtocolUtil::writef(m_stream, kMsgHelloBack,
                             kProtocolMajorVersion,
-                            kProtocolMinorVersion, &m_name);
+                            usedMinor, &m_name);
 
     // now connected but waiting to complete handshake
-    setupScreen();
+    setupScreen(usedMinor);
     cleanupTimer();
 
     // make sure we process any remaining messages later.  we won't

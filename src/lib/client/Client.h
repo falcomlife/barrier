@@ -21,6 +21,7 @@
 #include "barrier/IClient.h"
 
 #include "barrier/Clipboard.h"
+#include "barrier/ClipboardFileTransfer.h"
 #include "barrier/DragInformation.h"
 #include "barrier/INode.h"
 #include "barrier/ClientArgs.h"
@@ -131,6 +132,10 @@ public:
     //! Return drag file list
     DragFileList        getDragFileList() { return m_dragFileList; }
 
+    //! Return settings for the transfer of files on the clipboard
+    const ClipboardFileOptions&
+                        getClipboardFileOptions() const { return m_clipboardFileOptions; }
+
     //@}
 
     // IScreen overrides
@@ -171,7 +176,7 @@ private:
     void write_to_drop_dir_thread();
     void                setupConnecting();
     void                setupConnection();
-    void                setupScreen();
+    void                setupScreen(SInt16 minorVersion);
     void                setupTimer();
     void                cleanupConnecting();
     void                cleanupConnection();
@@ -224,4 +229,5 @@ private:
     bool                m_useSecureNetwork;
     ClientArgs            m_args;
     bool                m_enableClipboard;
+    ClipboardFileOptions    m_clipboardFileOptions;
 };

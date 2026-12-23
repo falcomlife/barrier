@@ -1138,6 +1138,7 @@ Server::processOptions()
 	m_switchNeedsShift = false;		// it seems if I don't add these
 	m_switchNeedsControl = false;	// lines, the 'reload config' option
 	m_switchNeedsAlt = false;		// doesn't work correct.
+	m_clipboardFileOptions = ClipboardFileOptions();
 
 	bool newRelativeMoves = m_relativeMoves;
 	for (Config::ScreenOptions::const_iterator index = options->begin();
@@ -1176,6 +1177,9 @@ Server::processOptions()
 			if (m_enableClipboard == false) {
 				LOG((CLOG_NOTE "clipboard sharing is disabled"));
 			}
+		}
+		else {
+			m_clipboardFileOptions.set(id, value);
 		}
 	}
 	if (m_relativeMoves && !newRelativeMoves) {
@@ -1545,8 +1549,12 @@ Server::onClipboardChanged(BaseClientProxy* sender,
 		return;
 	}
 
-	// should be the expected client
-	assert(sender == m_clients.find(clipboard.m_clipboardOwner)->second);
+	// ignore update if another screen has grabbed the clipboard in the meantime.
+	// that's possible because it can take a while to transfer files.
+	if (getName(sender) != clipboard.m_clipboardOwner) {
+		LOG((CLOG_INFO "ignored screen \"%s\" update of clipboard %d (not the owner)", getName(sender).c_str(), id));
+		return;
+	}
 
 	// get data
 	sender->getClipboard(id, &clipboard.m_clipboard);

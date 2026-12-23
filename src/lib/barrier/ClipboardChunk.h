@@ -51,7 +51,7 @@ public:
                             ClipboardID& id,
                             UInt32& sequence);
 
-    static void            send(barrier::IStream* stream, void* data);
+    static void            send(barrier::IStream* stream, const ClipboardChunk& clipboardData);
 
     static size_t        getExpectedSize() { return s_expectedSize; }
 

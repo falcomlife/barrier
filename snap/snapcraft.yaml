@@ -61,6 +61,7 @@ parts:
       - libxrandr-dev
       - libxrender-dev
       - libxtst-dev
+      - libpng-dev
       - qtdeclarative5-dev
       - libavahi-common-dev
       - libqt5svg5-dev
@@ -72,6 +73,7 @@ parts:
       - libqt5x11extras5
       - libqt5svg5
       - libxtst6
+      - libpng16-16
       - libavahi-client3
       - libavahi-common3
       - libavahi-compat-libdnssd1

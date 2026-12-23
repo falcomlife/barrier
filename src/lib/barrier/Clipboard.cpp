@@ -66,6 +66,15 @@ Clipboard::add(EFormat format, const String& data)
     m_added[format] = true;
 }
 
+void
+Clipboard::remove(EFormat format)
+{
+    assert(m_open);
+
+    m_data[format]  = "";
+    m_added[format] = false;
+}
+
 bool
 Clipboard::open(Time time) const
 {

@@ -54,11 +54,16 @@ public:
     \c kHTML is a text format encoded in UTF-8 and containing a valid
     HTML fragment (but not necessarily a complete HTML document).
     Newlines are LF.
+
+    \c kFiles is a list of files and directories, see ClipboardFileList.
+    They are never sent like that because the paths mean nothing to other
+    computers, see ClipboardFileTransfer.
     */
     enum EFormat {
         kText,            //!< Text format, UTF-8, newline is LF
         kHTML,            //!< HTML format, HTML fragment, UTF-8, newline is LF
         kBitmap,        //!< Bitmap format, BMP 24/32bpp, BI_RGB
+        kFiles,            //!< List of files
         kNumFormats        //!< The number of clipboard formats
     };
 

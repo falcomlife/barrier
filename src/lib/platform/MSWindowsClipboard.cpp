@@ -21,6 +21,7 @@
 #include "platform/MSWindowsClipboardTextConverter.h"
 #include "platform/MSWindowsClipboardUTF16Converter.h"
 #include "platform/MSWindowsClipboardBitmapConverter.h"
+#include "platform/MSWindowsClipboardFilesConverter.h"
 #include "platform/MSWindowsClipboardHTMLConverter.h"
 #include "platform/MSWindowsClipboardFacade.h"
 #include "arch/win32/ArchMiscWindows.h"
@@ -42,6 +43,7 @@ MSWindowsClipboard::MSWindowsClipboard(HWND window) :
     m_converters.push_back(new MSWindowsClipboardUTF16Converter);
     m_converters.push_back(new MSWindowsClipboardBitmapConverter);
     m_converters.push_back(new MSWindowsClipboardHTMLConverter);
+    m_converters.push_back(new MSWindowsClipboardFilesConverter);
 }
 
 MSWindowsClipboard::~MSWindowsClipboard()
@@ -216,6 +218,19 @@ MSWindowsClipboard::isOwnedByBarrier()
         s_ownershipFormat = RegisterClipboardFormat(TEXT("BarrierOwnership"));
     }
     return (IsClipboardFormatAvailable(getOwnershipFormat()) != 0);
+}
+
+void
+MSWindowsClipboard::logFormats() const
+{
+    std::string formats;
+    UINT format = 0;
+    while ((format = EnumClipboardFormats(format)) != 0) {
+        char name[128] = "";
+        GetClipboardFormatNameA(format, name, sizeof(name));
+        formats += " " + std::to_string(format) + (name[0] != '\0' ? "=" : "") + name;
+    }
+    LOG((CLOG_DEBUG "no supported clipboard format, available:%s", formats.empty() ? " none" : formats.c_str()));
 }
 
 UINT

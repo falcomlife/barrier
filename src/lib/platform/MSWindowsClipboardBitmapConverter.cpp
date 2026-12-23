@@ -93,7 +93,8 @@ std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
     void* raw;
     BITMAPINFOHEADER info;
     LONG w               = bitmap->bmiHeader.biWidth;
-    LONG h               = bitmap->bmiHeader.biHeight;
+    // the height is negative if rows are stored from top to bottom
+    LONG h               = abs(bitmap->bmiHeader.biHeight);
     info.biSize          = sizeof(BITMAPINFOHEADER);
     info.biWidth         = w;
     info.biHeight        = h;

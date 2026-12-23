@@ -39,6 +39,13 @@ public:
     */
     void                unmarshall(const String& data, Time time);
 
+    //! Remove data
+    /*!
+    Remove the data in the given format, if there's any.  Must be called
+    between a successful open() and close().
+    */
+    void                remove(EFormat);
+
     //@}
     //! @name accessors
     //@{

@@ -18,10 +18,13 @@
 
 #pragma once
 
+#include "barrier/ClipboardFileTransfer.h"
 #include "barrier/clipboard_types.h"
 #include "barrier/key_types.h"
 #include "base/Event.h"
 #include "base/Stopwatch.h"
+
+#include <memory>
 
 class Client;
 class ClientInfo;
@@ -39,9 +42,11 @@ class ServerProxy {
 public:
     /*!
     Process messages from the server on \p stream and forward to
-    \p client.
+    \p client.  \p minorVersion is the minor version of the protocol
+    that's used for this connection.
     */
-    ServerProxy(Client* client, barrier::IStream* stream, IEventQueue* events);
+    ServerProxy(Client* client, barrier::IStream* stream, SInt16 minorVersion,
+                IEventQueue* events);
     ~ServerProxy();
 
     //! @name manipulators
@@ -129,4 +134,8 @@ private:
 
     MessageParser        m_parser;
     IEventQueue*        m_events;
+
+    // NULL if not supported by the server
+    std::unique_ptr<ClipboardFileTransfer>
+                        m_clipboardFiles;
 };

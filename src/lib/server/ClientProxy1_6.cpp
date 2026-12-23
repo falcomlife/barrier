@@ -42,6 +42,7 @@ ClientProxy1_6::ClientProxy1_6(const std::string& name, barrier::IStream* stream
 
 ClientProxy1_6::~ClientProxy1_6()
 {
+    m_events->removeHandler(m_events->forClipboard().clipboardSending(), this);
 }
 
 void
@@ -52,6 +53,7 @@ ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard* clipboard)
         // this clipboard is now clean
         m_clipboard[id].m_dirty = false;
         Clipboard::copy(&m_clipboard[id].m_clipboard, clipboard);
+        prepareSentClipboard(id, m_clipboard[id].m_clipboard);
 
         std::string data = m_clipboard[id].m_clipboard.marshall();
 
@@ -65,7 +67,7 @@ ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard* clipboard)
 void
 ClientProxy1_6::handleClipboardSendingEvent(const Event& event, void*)
 {
-    ClipboardChunk::send(getStream(), event.getData());
+    ClipboardChunk::send(getStream(), *static_cast<ClipboardChunk*>(event.getDataObject()));
 }
 
 bool
@@ -88,14 +90,42 @@ ClientProxy1_6::recvClipboard()
         // save clipboard
         m_clipboard[id].m_clipboard.unmarshall(dataCached, 0);
         m_clipboard[id].m_sequenceNumber = seq;
+        handleReceivedClipboard(id, m_clipboard[id].m_clipboard);
 
         // notify
-        ClipboardInfo* info = new ClipboardInfo;
-        info->m_id = id;
-        info->m_sequenceNumber = seq;
-        m_events->addEvent(Event(m_events->forClipboard().clipboardChanged(),
-                                 getEventTarget(), info));
+        sendClipboardChangedEvent(id);
     }
 
     return true;
+}
+
+void
+ClientProxy1_6::prepareSentClipboard(ClipboardID id, Clipboard& clipboard)
+{
+    if (clipboard.open(0)) {
+        if (id == kClipboardClipboard && clipboard.has(IClipboard::kFiles)) {
+            LOG((CLOG_NOTE "clipboard: can't copy files to \"%s\" because it uses an older version of barrier", getName().c_str()));
+        }
+        clipboard.remove(IClipboard::kFiles);
+        clipboard.close();
+    }
+}
+
+void
+ClientProxy1_6::handleReceivedClipboard(ClipboardID, Clipboard& clipboard)
+{
+    if (clipboard.open(0)) {
+        clipboard.remove(IClipboard::kFiles);
+        clipboard.close();
+    }
+}
+
+void
+ClientProxy1_6::sendClipboardChangedEvent(ClipboardID id)
+{
+    ClipboardInfo* info = new ClipboardInfo;
+    info->m_id = id;
+    info->m_sequenceNumber = m_clipboard[id].m_sequenceNumber;
+    m_events->addEvent(Event(m_events->forClipboard().clipboardChanged(),
+                             getEventTarget(), info));
 }
