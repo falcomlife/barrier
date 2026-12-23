@@ -99,6 +99,7 @@ jobs:
       - name: Test installer
         # the second time it has to replace files of the running service
         run: |
+          trap { "::error::line $($_.InvocationInfo.ScriptLineNumber): $_"; exit 1 }
           $setup = Get-Item build\installer-inno\bin\*.exe
           $dir = "$env:ProgramFiles\Barrier"
           foreach ($attempt in 1, 2) {
@@ -115,6 +116,7 @@ jobs:
             if ((Get-FileHash $file).Hash -ne (Get-FileHash "$dir\$name").Hash) { "::error::$name hasn't been replaced"; exit 1 }
           }
           if ((Get-Item "$dir\barriers.exe").LastWriteTime.Year -eq 2000) { "::error::files haven't been replaced"; exit 1 }
+          exit 0
 
       - uses: actions/upload-artifact@v7
         with:
